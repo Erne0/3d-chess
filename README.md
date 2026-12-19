@@ -1,4 +1,4 @@
-# 3D Chess
+# 3D-Chess
 
 A playable 3D chess game in the browser, with a hand-modelled Staunton set.
 

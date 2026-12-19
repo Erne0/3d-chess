@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Staunton chess</title>
-<meta name="claude:search" content="A playable 3D chess game against bots from about 800 to 3200 Elo or for two players on one screen, with a hand-modelled Staunton set on a wooden 8x8 board. Left click a piece and then a highlighted square to move or capture; right drag rotates the view. Full rules including castling, en passant, promotion, check, checkmate and draws, with undo and a move list. Polished boxwood and ebony pieces under warm studio light.">
+<title>3D-Chess</title>
+<meta name="claude:search" content="3D-Chess: a playable 3D chess game against bots from about 800 to 3200 Elo or for two players on one screen, with a hand-modelled Staunton set on a wooden 8x8 board. Left click a piece and then a highlighted square to move or capture; right drag rotates the view. Full rules including castling, en passant, promotion, check, checkmate and draws, with undo and a move list. Polished boxwood and ebony pieces under warm studio light.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -14,34 +14,35 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 .stage{position:relative;background:radial-gradient(ellipse at 50% 35%,#3a2616 0%,#1d130c 55%,var(--stage) 100%);height:100vh;height:100dvh;min-height:420px}
 body{background:var(--stage)}
-#title{margin:0 0 6px;font:400 26px/1.05 "DM Serif Display",serif;color:#f1e4cc}
+#title{margin:0 0 4px;font:400 20px/1.05 "DM Serif Display",serif;color:#f1e4cc}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
 #load{position:absolute;inset:0;display:grid;place-content:center;gap:10px;color:#e9dcc6;text-align:center;font-size:15px}
 #bar{width:220px;height:4px;background:#3b2a1c;border-radius:2px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc)}
-#game{position:absolute;right:16px;top:14px;width:min(330px,calc(100% - 32px));background:rgba(20,13,8,.78);backdrop-filter:blur(6px);border:1px solid #4a3523;border-radius:14px;padding:12px 14px;color:#e9dcc6}
-#status{margin:0 0 8px;font:600 17px/1.3 Inter,sans-serif}#status.end{color:#f0c46a}
-#moves{margin:0 0 10px;font-size:13px;color:#c6ae8a;max-height:4.2em;overflow:auto}
+#game{position:absolute;right:12px;bottom:12px;width:min(285px,calc(100% - 24px));background:rgba(20,13,8,.8);backdrop-filter:blur(6px);border:1px solid #4a3523;border-radius:12px;padding:10px 11px;color:#e9dcc6;font-size:14px}
+#status{margin:0 0 4px;font:600 15px/1.3 Inter,sans-serif}#status.end{color:#f0c46a}
+#moves{margin:0 0 8px;font-size:12px;color:#c6ae8a;max-height:2.9em;overflow:auto}
 #game .seg{display:flex;flex-wrap:wrap;gap:6px}
-#game .seg button{font:500 14px Inter,sans-serif;color:#e9dcc6;border:0;cursor:pointer;border-radius:8px;background:#3a2818;min-height:38px;font-size:14px;padding:0 12px}
+#game .seg{gap:4px}#game .seg button{font:500 13px Inter,sans-serif;color:#e9dcc6;border:0;cursor:pointer;border-radius:7px;background:#3a2818;min-height:32px;padding:0 8px;flex:1;white-space:nowrap}
 #game .seg button:hover{background:#4d3520}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#game .hint{margin:10px 0 0;font-size:13px;color:#b9a58c}
-.opts{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px;margin:4px 0 10px}
-.opts label{display:grid;gap:3px;font-size:13px;color:#c6ae8a}
-.opts select{font:16px Inter,sans-serif;min-height:40px;border-radius:8px;border:1px solid #5a4029;background:#2a1c12;color:#f1e4cc;padding:0 8px;width:100%}
+#game .hint{margin:6px 0 0;font-size:12px;color:#b9a58c}
+#game details{margin-top:6px}#game summary{cursor:pointer;font-size:12px;color:#c6ae8a}
+.opts{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:6px;margin:2px 0 8px}
+.opts label{display:grid;gap:2px;font-size:12px;color:#c6ae8a}
+.opts select{font:14px Inter,sans-serif;min-height:32px;border-radius:8px;border:1px solid #5a4029;background:#2a1c12;color:#f1e4cc;padding:0 8px;width:100%}
 #pending{margin:-4px 0 8px;font-size:13px;color:#f0c46a}
-#net{margin:0 0 10px;padding:10px;border-radius:10px;background:#2a1c12}
-#netMsg{margin:0 0 8px;font-size:14px}
-.link{display:flex;gap:6px}.link input{flex:1;font:14px Inter,sans-serif;min-height:38px;border-radius:8px;border:1px solid #5a4029;background:#1a110b;color:#f1e4cc;padding:0 8px}
-.link button{font:500 14px Inter,sans-serif;border:0;border-radius:8px;background:#e9d3a6;color:#1d130c;padding:0 12px;cursor:pointer;min-height:38px}
+#net{margin:0 0 8px;padding:8px;border-radius:10px;background:#2a1c12}
+#netMsg{margin:0 0 6px;font-size:13px}
+.link{display:flex;gap:6px}.link input{flex:1;font:13px Inter,sans-serif;min-height:32px;border-radius:8px;border:1px solid #5a4029;background:#1a110b;color:#f1e4cc;padding:0 8px}
+.link button{font:500 14px Inter,sans-serif;border:0;border-radius:8px;background:#e9d3a6;color:#1d130c;padding:0 10px;cursor:pointer;min-height:32px}
 #game .credit{margin:8px 0 0;font-size:12px;color:#8f7a62}#game .credit a{color:inherit}
 #promo{position:absolute;inset:0;display:grid;place-content:center;background:rgba(10,6,3,.55)}
 #promo div{background:#1d130c;border:1px solid #5a4029;border-radius:14px;padding:16px;text-align:center;color:#f1e4cc}
 #promo p{margin:0 0 10px;font:400 22px "DM Serif Display",serif}
 #promo button{font:500 15px Inter,sans-serif;min-height:44px;min-width:80px;margin:3px;border-radius:8px;border:0;background:#e9d3a6;color:#1d130c;cursor:pointer}
 [hidden]{display:none!important}
-@media(max-width:700px){#game{top:auto;bottom:8px;right:8px;left:8px;width:auto;padding:10px}#game .hint{display:none}#moves{display:none}}
+@media(max-width:700px){#game{right:8px;bottom:8px;left:auto;width:min(240px,calc(100% - 16px))}#moves{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -50,7 +51,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   <canvas id="c" aria-label="3D chess board"></canvas>
   <div id="load"><span id="lt">Loading the models…</span><div id="bar"><i></i></div></div>
   <div id="game">
-    <h1 id="title">Staunton chess</h1>
+    <h1 id="title">3D-Chess</h1>
     <div class="opts">
       <label>Opponent<select id="opp"></select></label>
       <label>You play<select id="me"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label>
@@ -63,8 +64,10 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     <p id="status" aria-live="polite">White to move</p>
     <p id="moves"></p>
     <div class="seg"><button id="undo">Undo</button><button id="flip">Flip board</button><button id="newg">New game</button></div>
+    <details><summary>How to play</summary>
     <p class="hint">Left click a piece, then a highlighted square to move or capture. Right drag turns the view, scroll zooms.</p>
     <p class="credit">Bots run on <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPL-3.0). Elo ratings are approximate.</p>
+    </details>
   </div>
   <div id="promo" hidden><div><p>Promote to</p><span id="promoBtns"></span></div></div>
 </section>
@@ -216,7 +219,7 @@ for(const id of ['#opp','#me'])$(id).addEventListener('change',()=>{if(!game.his
 
 // ---- bots ----
 const BOTS=[
-  {id:'',n:'Two players, this screen'},
+  {id:'',n:'Same screen'},
   {id:'online',n:'Friend online (link)'},
   {id:'b800',n:'Beginner',elo:800,skill:0,depth:1,rand:0.35},
   {id:'c1200',n:'Casual',elo:1200,skill:0,depth:4,rand:0.1},
