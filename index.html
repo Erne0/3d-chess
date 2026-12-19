@@ -44,6 +44,12 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #promo div{background:#1d130c;border:1px solid #5a4029;border-radius:14px;padding:16px;text-align:center;color:#f1e4cc}
 #promo p{margin:0 0 10px;font:400 22px "DM Serif Display",serif}
 #promo button{font:500 15px Inter,sans-serif;min-height:44px;min-width:80px;margin:3px;border-radius:8px;border:0;background:#e9d3a6;color:#1d130c;cursor:pointer}
+#wait{position:absolute;inset:0;display:grid;place-content:center;background:rgba(10,6,3,.6);z-index:5;padding:16px}
+#wait>div{background:#1d130c;border:1px solid #5a4029;border-radius:14px;padding:18px;width:min(420px,100%);color:#f1e4cc;text-align:center}
+#waitT{margin:0 0 6px;font:400 24px/1.15 "DM Serif Display",serif}#waitS{margin:0 0 12px;font-size:14px;color:#c6ae8a}
+#wait .link{margin-bottom:12px}#cancelOnline{font:500 14px Inter,sans-serif;border:1px solid #5a4029;border-radius:8px;background:none;color:#e9dcc6;min-height:36px;padding:0 14px;cursor:pointer}
+#waitT::after{content:"";display:inline-block;width:.55em;height:.55em;margin-left:.4em;border:2px solid #f0c46a;border-right-color:transparent;border-radius:50%;animation:spin 1s linear infinite;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
 [hidden]{display:none!important}
 @media(max-width:700px){#game{right:8px;bottom:8px;left:auto;width:min(240px,calc(100% - 16px))}#moves{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -72,6 +78,12 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     <p class="credit">Bots run on <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPL-3.0). Elo ratings are approximate.</p>
     </details>
   </div>
+  <div id="wait" hidden><div>
+    <p id="waitT">Waiting for your friend to join…</p>
+    <p id="waitS">Send them this link. The game starts as soon as they open it.</p>
+    <div class="link" id="waitLink"><input id="invite2" readonly aria-label="Invite link"><button id="copy2">Copy link</button></div>
+    <button id="cancelOnline">Cancel</button>
+  </div></div>
   <div id="promo" hidden><div><p>Promote to</p><span id="promoBtns"></span></div></div>
 </section>
 
@@ -185,7 +197,7 @@ function status(){
   else if(game.in_threefold_repetition())t='Draw by threefold repetition';
   else if(game.in_draw())t='Draw by the 50-move rule';
   else{end=false;if(game.in_check())t+=bot?(mine?', you are in check':''):', in check';}
-  $('#undo').hidden=on;
+  $('#undo').hidden=on;updateWait();
   el.textContent=t;el.className=end?'end':'';
   const h=game.history();$('#moves').textContent=h.length?h.map((m,i)=>i%2?m:`${i/2+1}. ${m}`).join(' '):'No moves yet';
   $('#moves').scrollTop=1e6;
@@ -197,7 +209,7 @@ function tryMove(from,to,promotion){
   if(opts[0].flags.includes('p')&&!promotion){
     $('#promoBtns').innerHTML=['q','r','b','n'].map(k=>`<button data-pr="${k}">${NAME[k][0].toUpperCase()+NAME[k].slice(1)}</button>`).join('');
     $('#promo').hidden=false;$('#promo').dataset.mv=from+to;$('#promoBtns button').focus();return true;}
-  const mv=game.move({from,to,promotion:promotion||'q'});sel=null;drawPieces(mv);sendState();botTurn();return true;
+  const mv=game.move({from,to,promotion:promotion||'q'});sendMove(mv);sel=null;drawPieces(mv);botTurn();return true;
 }
 $('#promo').addEventListener('click',e=>{const b=e.target.closest('[data-pr]');const mv=$('#promo').dataset.mv;$('#promo').hidden=true;if(b)tryMove(mv.slice(0,2),mv.slice(2),b.dataset.pr);else{sel=null;drawMarks();}});
 const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
@@ -239,13 +251,13 @@ const BOTS=[
 ];
 $('#opp').innerHTML=BOTS.map(b=>`<option value="${b.id}">${b.elo?b.n+' · '+(b.id==='x3200'?'~':'')+b.elo:b.n}</option>`).join('');
 let cur={bot:'',me:'w'},tok=0,eng=null,engReady=null;
-const myTurn=()=>!cur.bot||game.turn()===cur.me;
+const myTurn=()=>!cur.bot||(cur.bot!=='online'||(conn&&conn.open))&&game.turn()===cur.me;
 function newGame(save){
   if(save&&game.history().length)prevPgn={pgn:game.pgn(),cur};
   cancelBot();const m=$('#me').value;
   cur={bot:$('#opp').value,me:m==='r'?(Math.random()<.5?'w':'b'):m};$('#pending').hidden=true;
   if(cur.bot==='online'){
-    if(role==='guest'){cur.me=guestColor;}else{hostColor=cur.me;hostGame();}
+    if(role==='guest'){cur.me=guestColor;}else{if(!(conn&&conn.open))joinedOnce=false;hostColor=cur.me;hostGame();}
   }else leaveOnline();
   game.reset();sel=null;drawPieces();sendState();
   if(cur.bot){const s=cur.me==='b'?-1:1;side=s;ctl.target.set(0,0,30*s);cam.position.set(230*s,540,700*s);ctl.update();}
@@ -256,6 +268,18 @@ let peer=null,conn=null,role=null,hostColor='w',guestColor='b';
 const netMsg=t=>{$('#net').hidden=false;$('#netMsg').textContent=t;};
 const inviteUrl=id=>location.origin+location.pathname+'?join='+encodeURIComponent(id);
 function sendState(){if(cur.bot==='online'&&conn&&conn.open)conn.send({t:'state',pgn:game.pgn(),host:hostColor});}
+function sendMove(m){if(cur.bot==='online'&&conn&&conn.open)conn.send({t:'mv',u:m.from+m.to+(m.promotion||''),n:game.history().length,host:hostColor});}
+let joinedOnce=false;
+function updateWait(){
+  const w=$('#wait'),on=cur.bot==='online',live=conn&&conn.open;
+  if(!on||live){w.hidden=true;return;}
+  w.hidden=false;const host=role==='host',hasLink=host&&peer&&peer.open;
+  $('#waitT').textContent=host?(joinedOnce?'Your friend left. Waiting for them to rejoin…':'Waiting for your friend to join…'):'Connecting to your friend\'s game…';
+  $('#waitS').textContent=host?'Send them this link. The game starts as soon as they open it.':'This takes a few seconds.';
+  $('#waitS').hidden=false;$('#waitLink').hidden=!hasLink;if(hasLink)$('#invite2').value=inviteUrl(peer.id);
+}
+$('#copy2').addEventListener('click',()=>{const i=$('#invite2');i.select();navigator.clipboard?.writeText(i.value).then(()=>{$('#copy2').textContent='Copied';setTimeout(()=>$('#copy2').textContent='Copy link',1500);}).catch(()=>{});});
+$('#cancelOnline').addEventListener('click',()=>{$('#opp').value='';newGame(false);});
 function faceSide(c){const s=c==='b'?-1:1;side=s;ctl.target.set(0,0,30*s);cam.position.set(230*s,540,700*s);ctl.update();}
 function hostGame(retry){
   role='host';$('#me').disabled=false;
@@ -274,16 +298,28 @@ function hostGame(retry){
 }
 function showInvite(){
   $('#invite').value=inviteUrl(peer.id);$('#invite').parentElement.hidden=false;
-  netMsg(conn&&conn.open?'Your friend is connected. You play '+(hostColor==='w'?'White':'Black')+'.':'Send this link to your friend. You play '+(hostColor==='w'?'White':'Black')+'.');
+  updateWait();netMsg(conn&&conn.open?'Your friend is connected. You play '+(hostColor==='w'?'White':'Black')+'.':'Send this link to your friend. You play '+(hostColor==='w'?'White':'Black')+'.');
 }
 function attach(c){
-  c.on('open',()=>{conn=c;if(role==='host'){sendState();showInvite();}else{$('#invite').parentElement.hidden=true;netMsg('Connected to your friend\'s game.');}status();});
+  c.on('open',()=>{conn=c;lastHeard=performance.now();if(role==='host'){if(!joinedOnce){joinedOnce=true;game.reset();sel=null;drawPieces();}sendState();showInvite();}else{$('#invite').parentElement.hidden=true;netMsg('Connected to your friend\'s game.');}status();});
   c.on('data',onData);
   c.on('close',()=>{if(conn!==c)return;conn=null;netMsg(role==='host'?'Your friend left. They can rejoin with the same link.':'The connection to your friend closed. Open their link again to rejoin.');status();});
 }
+let lastHeard=0;
+setInterval(()=>{if(!(conn&&conn.open))return;conn.send({t:'ping'});
+  if(performance.now()-lastHeard>7000){const c=conn;conn=null;try{c.close();}catch(e){}
+    netMsg(role==='host'?'Your friend left. They can rejoin with the same link.':'The connection to your friend closed. Open their link again to rejoin.');status();}},2000);
+addEventListener('pagehide',()=>{try{conn&&conn.close();}catch(e){}});
 function onData(d){
-  if(!d||typeof d!=='object')return;
+  lastHeard=performance.now();
+  if(!d||typeof d!=='object'||d.t==='ping')return;
   if(d.t==='full'){netMsg('This game already has two players.');return;}
+  if(d.t==='sync'){if(role==='host')sendState();return;}
+  if(d.t==='mv'&&typeof d.u==='string'){
+    if(d.n===game.history().length+1){const m=game.move({from:d.u.slice(0,2),to:d.u.slice(2,4),promotion:d.u[4]||'q'});if(m){sel=null;drawPieces(m);return;}}
+    if(d.n===game.history().length)return;
+    conn&&conn.open&&conn.send({t:'sync'});return;
+  }
   if(d.t!=='state'||typeof d.pgn!=='string'||d.pgn.length>20000)return;
   if(role==='guest'&&(d.host==='w'||d.host==='b')){hostColor=d.host;const me=d.host==='w'?'b':'w';if(me!==cur.me||!game.history().length&&!d.pgn){cur.me=me;guestColor=me;faceSide(me);}cur.me=me;guestColor=me;}
   const before=game.history().length,g=new Chess();
@@ -297,14 +333,14 @@ function joinGame(id){
   if(!window.Peer){netMsg('Online play could not load. Check your connection and reload.');return;}
   netMsg('Joining your friend\'s game…');$('#invite').parentElement.hidden=true;
   peer=new Peer(window.PEER_OPTS||{});
-  peer.on('open',()=>attach(peer.connect(id,{reliable:true})));
+  peer.on('open',()=>attach(peer.connect(id,{reliable:true,serialization:'json'})));
   peer.on('error',e=>netMsg(e.type==='peer-unavailable'?'Your friend\'s game is not open right now. Ask them to open it and send the link again.':'Connection problem ('+e.type+'). Reload the page to try again.'));
 }
 function leaveOnline(){
   if(conn){try{conn.close();}catch(e){}conn=null;}
   if(peer){peer.destroy();peer=null;}
   if(role==='guest')history.replaceState(null,'',location.pathname);
-  role=null;$('#net').hidden=true;$('#me').disabled=false;
+  role=null;joinedOnce=false;$('#net').hidden=true;$('#me').disabled=false;updateWait();
 }
 $('#copy').addEventListener('click',()=>{const i=$('#invite');i.select();navigator.clipboard?.writeText(i.value).then(()=>{$('#copy').textContent='Copied';setTimeout(()=>$('#copy').textContent='Copy link',1500);}).catch(()=>{});});
 
