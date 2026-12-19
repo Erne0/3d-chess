@@ -88,7 +88,6 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}
 </script>
@@ -263,59 +262,72 @@ function newGame(save){
   if(cur.bot){const s=cur.me==='b'?-1:1;side=s;ctl.target.set(0,0,30*s);cam.position.set(230*s,540,700*s);ctl.update();}
   botTurn();
 }
-// ---- online play (PeerJS) ----
-let peer=null,conn=null,role=null,hostColor='w',guestColor='b';
+// ---- online play (Trystero: WebRTC, signalled over public Nostr relays) ----
+let conn=null,role=null,hostColor='w',guestColor='b';
 const netMsg=t=>{$('#net').hidden=false;$('#netMsg').textContent=t;};
 const inviteUrl=id=>location.origin+location.pathname+'?join='+encodeURIComponent(id);
 function sendState(){if(cur.bot==='online'&&conn&&conn.open)conn.send({t:'state',pgn:game.pgn(),host:hostColor});}
-function sendMove(m){if(cur.bot==='online'&&conn&&conn.open)conn.send({t:'mv',u:m.from+m.to+(m.promotion||''),n:game.history().length,host:hostColor});}
+function sendMove(m){if(cur.bot==='online'&&conn&&conn.open)conn.send({t:'mv',u:m.from+m.to+(m.promotion||''),n:game.history().length,host:hostColor,ts:Date.now()});}
 let joinedOnce=false;
 function updateWait(){
   const w=$('#wait'),on=cur.bot==='online',live=conn&&conn.open;
   if(!on||live){w.hidden=true;return;}
-  w.hidden=false;const host=role==='host',hasLink=host&&peer&&peer.open;
+  w.hidden=false;const host=role==='host',hasLink=host&&roomReady&&roomId;
   $('#waitT').textContent=host?(joinedOnce?'Your friend left. Waiting for them to rejoin…':'Waiting for your friend to join…'):'Connecting to your friend\'s game…';
   $('#waitS').textContent=host?'Send them this link. The game starts as soon as they open it.':'This takes a few seconds.';
-  $('#waitS').hidden=false;$('#waitLink').hidden=!hasLink;if(hasLink)$('#invite2').value=inviteUrl(peer.id);
+  $('#waitS').hidden=false;$('#waitLink').hidden=!hasLink;if(hasLink)$('#invite2').value=inviteUrl(roomId);
 }
 $('#copy2').addEventListener('click',()=>{const i=$('#invite2');i.select();navigator.clipboard?.writeText(i.value).then(()=>{$('#copy2').textContent='Copied';setTimeout(()=>$('#copy2').textContent='Copy link',1500);}).catch(()=>{});});
 $('#cancelOnline').addEventListener('click',()=>{$('#opp').value='';newGame(false);});
 function faceSide(c){const s=c==='b'?-1:1;side=s;ctl.target.set(0,0,30*s);cam.position.set(230*s,540,700*s);ctl.update();}
-function hostGame(retry){
+const APP='erne0.github.io/3d-chess';
+let room=null,act=null,roomId=null,roomReady=false,Tr=null;
+async function lib(){if(!Tr)Tr=await import('https://esm.run/trystero@0.27.0');return Tr;}
+async function openRoom(id){
+  if(room&&roomId===id)return;
+  if(room){try{room.leave();}catch(e){}room=null;}
+  roomId=id;roomReady=false;
+  let T;try{T=await lib();}catch(e){netMsg('Online play could not load. Check your connection and reload.');return;}
+  if(roomId!==id)return;
+  room=T.joinRoom({appId:APP,identity:'none',maxUsers:2},id);
+  act=room.makeAction('m');
+  act.onMessage((d,ctx)=>{if(conn&&ctx&&(ctx.peerId===conn.pid||ctx.userId===conn.uid))onData(d);});
+  room.onUserJoin(ctx=>{if(conn&&conn.open)return;
+    conn={open:true,uid:ctx.userId,pid:ctx.peerId,send:d=>{act.send(d,{target:ctx.peerId}).catch(()=>{});},close(){this.open=false;}};
+    joined();});
+  room.onUserLeave(ctx=>{if(conn&&(ctx.peerId===conn.pid||ctx.userId===conn.uid)){conn.open=false;conn=null;left();}});
+  room.onError(e=>{if(e&&e.code==='room-full'&&!(conn&&conn.open)){netMsg('This game already has two players.');$('#waitT').textContent='This game already has two players.';}});
+  roomReady=true;if(role==='host')showInvite();updateWait();
+}
+function hostGame(){
   role='host';$('#me').disabled=false;
-  if(!window.Peer){netMsg('Online play could not load. Check your connection and reload.');return;}
-  let id=null;try{id=localStorage.getItem('staunton-host');}catch(e){}
-  if(!id){id='staunton-'+Math.random().toString(36).slice(2,10);try{localStorage.setItem('staunton-host',id);}catch(e){}}
-  if(peer&&!peer.destroyed&&peer.id===id){showInvite();return;}
-  if(peer)peer.destroy();
-  netMsg('Creating your game link…');
-  peer=new Peer(id,window.PEER_OPTS||{});
-  peer.on('open',showInvite);
-  peer.on('connection',c=>{if(conn&&conn.open){c.on('open',()=>{c.send({t:'full'});setTimeout(()=>c.close(),500);});return;}attach(c);});
-  peer.on('disconnected',()=>{if(!peer.destroyed)peer.reconnect();});
-  peer.on('error',e=>{if(e.type==='unavailable-id'&&!retry){try{localStorage.removeItem('staunton-host');}catch(x){}peer.destroy();peer=null;hostGame(true);}
-    else netMsg('Connection problem ('+e.type+'). Reload the page to try again.');});
+  let id=null;try{id=localStorage.getItem('chess-room');}catch(e){}
+  if(!id){id=Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,8);try{localStorage.setItem('chess-room',id);}catch(e){}}
+  if(!roomReady||roomId!==id)netMsg('Creating your game link…');
+  openRoom(id);if(roomReady&&roomId===id)showInvite();
 }
 function showInvite(){
-  $('#invite').value=inviteUrl(peer.id);$('#invite').parentElement.hidden=false;
+  if(!roomId)return;
+  $('#invite').value=inviteUrl(roomId);$('#invite').parentElement.hidden=false;
   updateWait();netMsg(conn&&conn.open?'Your friend is connected. You play '+(hostColor==='w'?'White':'Black')+'.':'Send this link to your friend. You play '+(hostColor==='w'?'White':'Black')+'.');
 }
-function attach(c){
-  c.on('open',()=>{conn=c;lastHeard=performance.now();if(role==='host'){if(!joinedOnce){joinedOnce=true;game.reset();sel=null;drawPieces();}sendState();showInvite();}else{$('#invite').parentElement.hidden=true;netMsg('Connected to your friend\'s game.');}status();});
-  c.on('data',onData);
-  c.on('close',()=>{if(conn!==c)return;conn=null;netMsg(role==='host'?'Your friend left. They can rejoin with the same link.':'The connection to your friend closed. Open their link again to rejoin.');status();});
+function joined(){
+  lastHeard=performance.now();
+  if(role==='host'){if(!joinedOnce){joinedOnce=true;game.reset();sel=null;drawPieces();}sendState();showInvite();}
+  else{$('#invite').parentElement.hidden=true;netMsg('Connected to your friend\'s game.');conn.send({t:'sync'});}
+  status();
 }
+function left(){netMsg(role==='host'?'Your friend left. They can rejoin with the same link.':'Your friend\'s game closed. Open their link again to rejoin.');status();}
 let lastHeard=0;
 setInterval(()=>{if(!(conn&&conn.open))return;conn.send({t:'ping'});
-  if(performance.now()-lastHeard>7000){const c=conn;conn=null;try{c.close();}catch(e){}
-    netMsg(role==='host'?'Your friend left. They can rejoin with the same link.':'The connection to your friend closed. Open their link again to rejoin.');status();}},2000);
-addEventListener('pagehide',()=>{try{conn&&conn.close();}catch(e){}});
+  if(performance.now()-lastHeard>9000){conn.open=false;conn=null;left();}},2000);
+addEventListener('pagehide',()=>{try{room&&room.leave();}catch(e){}});
 function onData(d){
   lastHeard=performance.now();
   if(!d||typeof d!=='object'||d.t==='ping')return;
   if(d.t==='full'){netMsg('This game already has two players.');return;}
   if(d.t==='sync'){if(role==='host')sendState();return;}
-  if(d.t==='mv'&&typeof d.u==='string'){
+  if(d.t==='mv'&&typeof d.u==='string'){if(typeof d.ts==='number')window.lastMoveLagMs=Date.now()-d.ts;
     if(d.n===game.history().length+1){const m=game.move({from:d.u.slice(0,2),to:d.u.slice(2,4),promotion:d.u[4]||'q'});if(m){sel=null;drawPieces(m);return;}}
     if(d.n===game.history().length)return;
     conn&&conn.open&&conn.send({t:'sync'});return;
@@ -330,15 +342,11 @@ function onData(d){
 }
 function joinGame(id){
   role='guest';cur={bot:'online',me:'b'};$('#opp').value='online';$('#me').disabled=true;
-  if(!window.Peer){netMsg('Online play could not load. Check your connection and reload.');return;}
   netMsg('Joining your friend\'s game…');$('#invite').parentElement.hidden=true;
-  peer=new Peer(window.PEER_OPTS||{});
-  peer.on('open',()=>attach(peer.connect(id,{reliable:true,serialization:'json'})));
-  peer.on('error',e=>netMsg(e.type==='peer-unavailable'?'Your friend\'s game is not open right now. Ask them to open it and send the link again.':'Connection problem ('+e.type+'). Reload the page to try again.'));
+  openRoom(String(id).slice(0,64));updateWait();
 }
 function leaveOnline(){
-  if(conn){try{conn.close();}catch(e){}conn=null;}
-  if(peer){peer.destroy();peer=null;}
+  conn=null;if(room){try{room.leave();}catch(e){}room=null;}roomId=null;roomReady=false;
   if(role==='guest')history.replaceState(null,'',location.pathname);
   role=null;joinedOnce=false;$('#net').hidden=true;$('#me').disabled=false;updateWait();
 }
